@@ -1,0 +1,380 @@
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+import { AdminNav, Footer } from '../../components/SiteChrome'
+import { FormBanner, TextField } from '../../components/forms'
+import { Button, PageHeaderBand, cx } from '../../components/ui'
+import {
+  adminRegistrations,
+  batchLabel,
+  formatDateTime,
+  formatLongDate,
+  formatPhone,
+  nextEvent,
+  previousEvents,
+  type AdminRegistration,
+  type Status,
+} from '../../data/site'
+import { StatusChip } from '../Profile'
+
+const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <div className={cx('rounded-2xl bg-page p-10', className)}>{children}</div>
+)
+
+function ImagePicker({ label, value, onChange, square }: { label: string; value: string | null; onChange: (url: string) => void; square?: boolean }) {
+  return (
+    <label className="block cursor-pointer">
+      <span className="mb-2 block text-sm font-normal">{label}</span>
+      <span
+        className={cx(
+          'flex items-center justify-center overflow-hidden rounded-lg border border-dashed border-faint bg-band text-sm text-faint transition-colors hover:border-ink',
+          square ? 'h-40 w-40' : 'aspect-[4/3] w-full',
+        )}
+      >
+        {value ? <img src={value} alt="" className="h-full w-full object-cover" /> : '↑ Upload image'}
+      </span>
+      <input
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) onChange(URL.createObjectURL(f))
+        }}
+      />
+    </label>
+  )
+}
+
+function EventTab() {
+  const [f, setF] = useState({
+    title: nextEvent.title,
+    date: nextEvent.date,
+    time: nextEvent.startTime,
+    place: nextEvent.meetingPoint,
+    map: '',
+    five: true,
+    three: true,
+    fee: String(nextEvent.feeInr),
+    details: 'Flat harbour loop with a paced group. Warm-up at 6:45 AM, hydration at the turn, coffee after.',
+    upi: '7amrunclub@upi',
+    max: String(nextEvent.maxRunners ?? ''),
+    open: true,
+  })
+  const [cover, setCover] = useState<string | null>(nextEvent.cover)
+  const [qr, setQr] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const errs = !f.title || !f.date || !f.place || !f.fee || (!f.five && !f.three) || !cover
+
+  function publish(e: FormEvent, mode: 'publish' | 'draft') {
+    e.preventDefault()
+    if (mode === 'publish' && errs) return setSaved('error')
+    // supabase: upsert into events (batch_no is assigned automatically)
+    setSaved(mode === 'publish' ? 'Event published' : 'Draft saved')
+  }
+
+  const events = [{ ...nextEvent, state: 'Upcoming' }, ...previousEvents.map((e) => ({ ...e, state: 'Past' }))]
+  return (
+    <>
+      <Card>
+        <div className="mb-8 flex items-end justify-between">
+          <div>
+            <p className="eyebrow">Batch {batchLabel(nextEvent.batch)} · automatic</p>
+            <h2 className="mt-3 text-[48px] font-light leading-none tracking-[-0.025em]">Next event</h2>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 text-sm">
+            Registrations open
+            <input type="checkbox" checked={f.open} onChange={(e) => setF({ ...f, open: e.target.checked })} className="peer sr-only" />
+            <span className="relative h-6 w-11 rounded-full bg-line transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-page after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-5" />
+          </label>
+        </div>
+        <form noValidate onSubmit={(e) => publish(e, 'publish')} className="grid grid-cols-12 gap-x-6 gap-y-5">
+          <div className="col-span-7 space-y-5">
+            <TextField label="Event title" value={f.title} onChange={set('title')} maxLength={80} />
+            <div className="grid grid-cols-2 gap-4">
+              <TextField label="Date" type="date" value={f.date} onChange={set('date')} />
+              <TextField label="Start time" type="time" value={f.time} onChange={set('time')} />
+            </div>
+            <TextField label="Meeting point" value={f.place} onChange={set('place')} />
+            <TextField label="Map link (optional)" type="url" placeholder="https://maps.google.com/…" value={f.map} onChange={set('map')} />
+            <div className="grid grid-cols-3 gap-4">
+              {(['five', 'three'] as const).map((k) => (
+                <label key={k} className="flex h-14 cursor-pointer items-center gap-3 rounded-lg bg-band px-5 text-[15px]">
+                  <input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} className="h-4 w-4 accent-[#2b2b2b]" />
+                  {k === 'five' ? '5 KM' : '3 KM'}
+                </label>
+              ))}
+              <TextField label="" aria-label="Fee in rupees" inputMode="numeric" placeholder="Fee ₹" value={f.fee} onChange={set('fee')} className="[&>label]:hidden" />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-normal" htmlFor="details">
+                Run details
+              </label>
+              <textarea
+                id="details"
+                rows={4}
+                maxLength={1000}
+                value={f.details}
+                onChange={set('details')}
+                className="w-full resize-y rounded-lg bg-band px-6 py-4 text-base font-normal outline-none focus:ring-2 focus:ring-ink/60"
+              />
+            </div>
+          </div>
+          <div className="col-span-5 space-y-5">
+            <ImagePicker label="Cover image" value={cover} onChange={setCover} />
+            <div className="flex gap-5">
+              <ImagePicker label="Payment QR code" value={qr} onChange={setQr} square />
+              <div className="flex-1 space-y-5">
+                <TextField label="UPI ID (optional)" value={f.upi} onChange={set('upi')} />
+                <TextField label="Max runners (optional)" inputMode="numeric" value={f.max} onChange={set('max')} />
+              </div>
+            </div>
+          </div>
+          <div className="col-span-12 flex items-center gap-3 border-t border-line pt-6">
+            <Button type="submit" arrow>
+              Publish event
+            </Button>
+            <Button type="button" variant="outline" onClick={(e) => publish(e, 'draft')}>
+              Save draft
+            </Button>
+            {saved && saved !== 'error' && <p className="ml-3 animate-rise text-sm">✓ {saved}</p>}
+          </div>
+          {saved === 'error' && (
+            <div className="col-span-12">
+              <FormBanner>Fill in title, date, meeting point, fee, at least one distance and a cover image.</FormBanner>
+            </div>
+          )}
+        </form>
+      </Card>
+
+      <Card className="mt-6">
+        <p className="eyebrow">All events</p>
+        <table className="mt-4 w-full text-left text-sm">
+          <tbody className="divide-y divide-line">
+            {events.map((e) => (
+              <tr key={e.batch}>
+                <td className="w-16 py-4 font-display text-2xl font-semibold text-numeral">{batchLabel(e.batch)}</td>
+                <td className="py-4">{e.title}</td>
+                <td className="py-4 text-muted">{formatLongDate(e.date)}</td>
+                <td className="py-4 text-muted">{e.distances.map((d) => `${d} KM`).join(' · ')}</td>
+                <td className="py-4 text-muted">{e.state}</td>
+                <td className="py-4 text-right">
+                  <button type="button" className="mr-5 underline-offset-4 hover:underline">Edit</button>
+                  <button type="button" className="underline-offset-4 hover:underline">Duplicate</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </>
+  )
+}
+
+function ProofViewer({ reg, onClose, onSet }: { reg: AdminRegistration; onClose: () => void; onSet: (s: Status) => void }) {
+  return (
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/80 p-8" onClick={onClose}>
+      <div className="flex max-h-full w-full max-w-4xl gap-8 rounded-2xl bg-page p-8" onClick={(e) => e.stopPropagation()}>
+        <img src={reg.proof} alt={`Payment screenshot from ${reg.name}`} className="max-h-[70vh] w-1/2 rounded-lg bg-band object-contain" />
+        <div className="flex flex-1 flex-col">
+          <p className="eyebrow">Payment proof</p>
+          <h3 className="mt-3 text-[30px] font-light">{reg.name}</h3>
+          <p className="mt-2 text-sm text-muted">
+            {reg.km} KM · fee due <span className="font-display font-semibold text-ink">₹{nextEvent.feeInr}</span>
+          </p>
+          <div className="mt-4">
+            <StatusChip status={reg.status} />
+          </div>
+          <div className="mt-auto flex gap-3">
+            <Button onClick={() => onSet('verified')}>✓ Verify</Button>
+            <Button variant="outline" onClick={() => onSet('rejected')}>
+              ✕ Reject
+            </Button>
+            <button type="button" onClick={onClose} className="ml-auto text-sm text-muted underline underline-offset-4">
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function RegistrationsTab() {
+  const [rows, setRows] = useState(adminRegistrations)
+  const [filter, setFilter] = useState<'all' | 5 | 3 | Status>('all')
+  const [q, setQ] = useState('')
+  const [viewing, setViewing] = useState<AdminRegistration | null>(null)
+
+  const setStatus = (id: number, status: Status) => {
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status } : r)))
+    setViewing((v) => (v && v.id === id ? { ...v, status } : v))
+  }
+  const shown = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (filter === 'all' || r.km === filter || r.status === filter) &&
+          (!q || r.name.toLowerCase().includes(q.toLowerCase()) || r.phone.includes(q.replace(/\D/g, ''))),
+      ),
+    [rows, filter, q],
+  )
+  const counts = {
+    registered: rows.filter((r) => r.status !== 'rejected').length,
+    five: rows.filter((r) => r.km === 5 && r.status !== 'rejected').length,
+    three: rows.filter((r) => r.km === 3 && r.status !== 'rejected').length,
+    pending: rows.filter((r) => r.status === 'pending').length,
+  }
+
+  function exportCsv() {
+    const head = ['Name', 'Age', 'Phone', 'Emergency', 'Distance (km)', 'Registered', 'Status', 'Payment screenshot']
+    const lines = shown.map((r) => [r.name, r.age, `+91${r.phone}`, `+91${r.emergency}`, r.km, formatDateTime(r.at), r.status, location.origin + r.proof])
+    const csv = [head, ...lines].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    a.download = `registrations-batch-${batchLabel(nextEvent.batch)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const filters: { key: typeof filter; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 5, label: '5 KM' },
+    { key: 3, label: '3 KM' },
+    { key: 'pending', label: 'Pending' },
+    { key: 'verified', label: 'Verified' },
+    { key: 'rejected', label: 'Rejected' },
+  ]
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-4">
+        <select className="h-12 rounded-lg bg-band px-4 text-sm font-normal outline-none" defaultValue={nextEvent.batch} aria-label="Event">
+          {[nextEvent, ...previousEvents].map((e) => (
+            <option key={e.batch} value={e.batch}>
+              {e.title} · {formatLongDate(e.date)}
+            </option>
+          ))}
+        </select>
+        <span className="flex items-center gap-2 text-xs text-muted">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-ink" /> Live
+        </span>
+        <input
+          type="search"
+          placeholder="Search name or phone"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="h-12 w-64 rounded-lg bg-band px-4 text-sm font-normal outline-none focus:ring-2 focus:ring-ink/60"
+        />
+        <Button variant="outline" onClick={exportCsv} className="ml-auto h-12">
+          Export CSV
+        </Button>
+      </div>
+
+      <div className="mt-8 grid grid-cols-4 gap-6">
+        {[
+          ['Registered', counts.registered],
+          ['5 KM', counts.five],
+          ['3 KM', counts.three],
+          ['Pending payment', counts.pending],
+        ].map(([label, n]) => (
+          <div key={label} className="rounded-xl border border-line p-5">
+            <p className="font-display text-[40px] font-semibold leading-none">{n}</p>
+            <p className="mt-2 text-xs uppercase tracking-[0.15em] text-faint">{label}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-8 flex gap-2">
+        {filters.map((f) => (
+          <button
+            key={String(f.key)}
+            type="button"
+            onClick={() => setFilter(f.key)}
+            className={cx(
+              'rounded-full border px-4 py-1.5 text-xs font-normal transition-colors',
+              filter === f.key ? 'border-ink bg-ink text-page' : 'border-line text-ink/80 hover:bg-pill',
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <table className="mt-6 w-full text-left text-sm">
+        <thead className="sticky top-20 bg-page">
+          <tr className="border-b border-ink text-xs uppercase tracking-[0.12em] text-faint">
+            {['Runner', 'Age', 'Phone', 'Emergency', 'Km', 'Payment', 'Registered', 'Status'].map((h) => (
+              <th key={h} className="py-3 font-normal">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {shown.map((r) => (
+            <tr key={r.id} className="transition-colors hover:bg-band">
+              <td className="py-3">
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-line font-display text-xs font-semibold text-muted">
+                    {r.name.split(' ').map((w) => w[0]).join('')}
+                  </span>
+                  {r.name}
+                </span>
+              </td>
+              <td className="py-3">{r.age}</td>
+              <td className="py-3">
+                <a href={`tel:+91${r.phone}`} className="underline-offset-4 hover:underline">{formatPhone(r.phone)}</a>
+              </td>
+              <td className="py-3">
+                <a href={`tel:+91${r.emergency}`} className="underline-offset-4 hover:underline">{formatPhone(r.emergency)}</a>
+              </td>
+              <td className="py-3 font-display font-semibold">{r.km}</td>
+              <td className="py-3">
+                <button type="button" onClick={() => setViewing(r)} aria-label={`View payment from ${r.name}`}>
+                  <img src={r.proof} alt="" className="h-10 w-14 rounded object-cover transition-transform hover:scale-110" />
+                </button>
+              </td>
+              <td className="py-3 text-muted">{formatDateTime(r.at)}</td>
+              <td className="py-3">
+                <span className="flex items-center gap-2">
+                  <StatusChip status={r.status} />
+                  {r.status === 'pending' && (
+                    <>
+                      <button type="button" aria-label="Verify" onClick={() => setStatus(r.id, 'verified')} className="h-8 w-8 rounded-full border border-line hover:bg-ink hover:text-page">✓</button>
+                      <button type="button" aria-label="Reject" onClick={() => setStatus(r.id, 'rejected')} className="h-8 w-8 rounded-full border border-line hover:bg-ink hover:text-page">✕</button>
+                    </>
+                  )}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown.length === 0 && <p className="py-10 text-center text-sm text-muted">No registrations match.</p>}
+      {viewing && <ProofViewer reg={viewing} onClose={() => setViewing(null)} onSet={(s) => setStatus(viewing.id, s)} />}
+    </Card>
+  )
+}
+
+export default function AdminEvents() {
+  const [params] = useSearchParams()
+  const tab = params.get('tab') === 'registrations' ? 'registrations' : 'event'
+  return (
+    <>
+      <AdminNav />
+      <main>
+        <PageHeaderBand
+          eyebrow={`${nextEvent.title} — Batch ${batchLabel(nextEvent.batch)}`}
+          title={tab === 'event' ? 'Event & Registrations' : 'Registrations'}
+          description={tab === 'event' ? 'Publish the next run and keep its details up to date.' : 'Check payment screenshots and verify runners.'}
+          aside={<span className="font-display text-[120px] font-semibold leading-none text-numeral">{batchLabel(nextEvent.batch)}</span>}
+        />
+        <section className="bg-band pb-28">
+          <div className="container-site">{tab === 'event' ? <EventTab /> : <RegistrationsTab />}</div>
+        </section>
+      </main>
+      <Footer />
+    </>
+  )
+}

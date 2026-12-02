@@ -1,6 +1,8 @@
-import { Link, NavLink } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
+import { signOut } from '../lib/auth'
 import { useScrollDirection } from '../lib/hooks'
-import { tagline } from '../data/site'
+import { useSession } from '../lib/session'
+import { instagramUrl, tagline } from '../data/site'
 import { cx } from './ui'
 
 export function Logo({ size = 36, light = false }: { size?: number; light?: boolean }) {
@@ -26,8 +28,9 @@ const publicLinks = [
 ]
 
 /** 80px public nav. Over the Home hero it starts transparent; it hides on scroll down. */
-export function Nav({ overHero = false, signedIn = false }: { overHero?: boolean; signedIn?: boolean }) {
+export function Nav({ overHero = false }: { overHero?: boolean }) {
   const { hidden, scrolled } = useScrollDirection()
+  const signedIn = !!useSession()
   const solid = !overHero || scrolled
   const links = [...publicLinks, signedIn ? { to: '/profile', label: 'Profile' } : { to: '/login', label: 'Login' }]
   return (
@@ -81,7 +84,7 @@ export function Footer() {
               </Link>
             ))}
             <a
-              href="https://instagram.com/"
+              href={instagramUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="7AM Run Club on Instagram"
@@ -98,5 +101,57 @@ export function Footer() {
         <div className="mt-10 border-t border-page/12 pt-6 text-xs text-page/40">© 2026 7AM Run Club</div>
       </div>
     </footer>
+  )
+}
+
+const adminTabs = [
+  { to: '/admin?tab=event', label: 'Event', match: (p: string, t: string | null) => p === '/admin' && t !== 'registrations' },
+  { to: '/admin?tab=registrations', label: 'Registrations', match: (p: string, t: string | null) => p === '/admin' && t === 'registrations' },
+  { to: '/admin/media', label: 'Media', match: (p: string) => p === '/admin/media' },
+]
+
+/** Same 80px white bar as the public nav, with an ADMIN chip and the admin tabs. */
+export function AdminNav() {
+  const navigate = useNavigate()
+  const { pathname: path, search } = useLocation()
+  const tab = new URLSearchParams(search).get('tab')
+  return (
+    <header className="fixed inset-x-0 top-0 z-50 bg-page/85 backdrop-blur-md">
+      <nav aria-label="Admin" className="container-site flex h-20 items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Logo />
+          <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-normal tracking-[0.15em]">ADMIN</span>
+        </div>
+        <ul className="flex items-center gap-12">
+          {adminTabs.map((t) => {
+            const active = t.match(path, tab)
+            return (
+              <li key={t.label}>
+                <Link
+                  to={t.to}
+                  className={cx(
+                    'relative py-2 text-[17px] font-light transition-colors',
+                    "after:absolute after:inset-x-0 after:-bottom-0.5 after:h-[2px] after:origin-left after:bg-ink after:transition-transform after:duration-300",
+                    active ? 'text-ink after:scale-x-100' : 'text-muted after:scale-x-0 hover:text-ink hover:after:scale-x-100',
+                  )}
+                >
+                  {t.label}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+        <button
+          type="button"
+          onClick={() => {
+            signOut()
+            navigate('/admin/login')
+          }}
+          className="text-[15px] text-muted transition-colors hover:text-ink"
+        >
+          Log out
+        </button>
+      </nav>
+    </header>
   )
 }

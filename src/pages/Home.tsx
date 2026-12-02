@@ -51,7 +51,7 @@ function CrossfadePhotos({ photos, className }: { photos: Photo[]; className?: s
 function Hero() {
   const countdown = useCountdown(nextRunAt)
   return (
-    <section className="relative flex min-h-[760px] items-center justify-center overflow-hidden bg-band" style={{ height: '100svh' }}>
+    <section className="relative flex min-h-[max(100svh,760px)] items-center justify-center overflow-hidden bg-band py-32">
       <CrossfadePhotos photos={heroPhotos} />
       {/* Soft white veil keeps ink text readable on any photo. */}
       <div

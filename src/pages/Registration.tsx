@@ -1,0 +1,285 @@
+import { QRCodeSVG } from 'qrcode.react'
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { Footer, Nav } from '../components/SiteChrome'
+import { FormBanner, PhoneField, TextField } from '../components/forms'
+import { Button, ButtonLink, Chip, PageHeaderBand, cx } from '../components/ui'
+import {
+  batchLabel,
+  formatDay,
+  nextEvent,
+  payment,
+  registrationCover,
+  tagline,
+  type Distance,
+} from '../data/site'
+import { useCountdown } from '../lib/hooks'
+import { useSession } from '../lib/session'
+
+const startsAt = new Date(`${nextEvent.date}T${nextEvent.startTime}:00`)
+const upiLink = `upi://pay?pa=${payment.upiId}&pn=${encodeURIComponent(payment.payee)}&am=${nextEvent.feeInr}&cu=INR`
+const MAX_BYTES = 5 * 1024 * 1024
+const WAIVER =
+  'I am taking part in this run voluntarily and at my own risk. I confirm I am medically fit to run the distance I have chosen. 7AM Run Club, its organisers and volunteers are not responsible for any injury, illness, loss or damage that happens to me before, during or after the event.'
+
+function StepLabel({ n, children }: { n: number; children: string }) {
+  return (
+    <p className="eyebrow mb-4 text-faint">
+      Step {n} · {children}
+    </p>
+  )
+}
+
+function ProofUpload({ file, onFile, error }: { file: File | null; onFile: (f: File | null) => void; error?: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [drag, setDrag] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [tooBig, setTooBig] = useState(false)
+
+  useEffect(() => {
+    if (!file) return setPreview(null)
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
+  const take = (f?: File) => {
+    if (!f) return
+    if (f.size > MAX_BYTES) {
+      setTooBig(true)
+      return
+    }
+    setTooBig(false)
+    onFile(f)
+  }
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault()
+    setDrag(false)
+    take(e.dataTransfer.files[0])
+  }
+
+  return (
+    <div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic"
+        className="sr-only"
+        onChange={(e) => take(e.target.files?.[0] ?? undefined)}
+      />
+      {preview ? (
+        <div className="flex items-center gap-5 rounded-lg bg-band p-4">
+          <img src={preview} alt="Payment screenshot preview" className="h-20 w-20 rounded-md object-cover" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-normal">{file?.name}</p>
+            <p className="text-xs text-faint">{((file?.size ?? 0) / 1024).toFixed(0)} KB · private upload</p>
+          </div>
+          <button type="button" onClick={() => input.current?.click()} className="text-sm underline-offset-4 hover:underline">
+            Replace
+          </button>
+          <button type="button" onClick={() => onFile(null)} className="text-sm text-muted underline-offset-4 hover:underline">
+            Remove
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDrag(true)
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={onDrop}
+          className={cx(
+            'flex h-28 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-sm transition-colors',
+            drag ? 'border-ink bg-band' : 'border-faint hover:border-ink',
+            error && 'border-ink',
+          )}
+        >
+          <span>↑ Drag your payment screenshot here, or browse</span>
+          <span className="text-xs text-faint">JPG, PNG, WebP or HEIC · up to 5 MB</span>
+        </button>
+      )}
+      {(error || tooBig) && (
+        <p role="alert" className="mt-2 text-[13px] font-normal">
+          ! {tooBig ? 'That file is over 5 MB. Choose a smaller screenshot.' : error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export default function Registration() {
+  const session = useSession()
+  const countdown = useCountdown(startsAt)
+  const [name, setName] = useState(session?.name ?? '')
+  const [phone, setPhone] = useState(session?.phone ?? '')
+  const [distance, setDistance] = useState<Distance | null>(nextEvent.distances.length === 1 ? nextEvent.distances[0] : null)
+  const [emergency, setEmergency] = useState('')
+  const [proof, setProof] = useState<File | null>(null)
+  const [agreed, setAgreed] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const spotsLeft = nextEvent.maxRunners ? nextEvent.maxRunners - nextEvent.registered - (done ? 1 : 0) : null
+
+  const errors = {
+    name: name.trim().length < 2 ? 'Enter your full name' : '',
+    phone: phone.length !== 10 ? 'Enter a 10-digit phone number' : '',
+    distance: !distance ? 'Choose 5 KM or 3 KM' : '',
+    emergency:
+      emergency.length !== 10 ? 'Enter a 10-digit emergency contact' : emergency === phone ? "Emergency contact can't be your own number" : '',
+    proof: !proof ? 'Upload your payment screenshot' : '',
+  }
+  const show = (k: keyof typeof errors) => (submitted ? errors[k] : '')
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setSubmitted(true)
+    if (Object.values(errors).some(Boolean) || !agreed) return
+    setBusy(true)
+    // supabase: upload proof to the private payment-proofs bucket, then insert into registrations
+    await new Promise((r) => setTimeout(r, 900))
+    setBusy(false)
+    setDone(true)
+  }
+
+  return (
+    <>
+      <Nav />
+      <main>
+        <PageHeaderBand eyebrow={`${nextEvent.title} — Batch ${batchLabel(nextEvent.batch)}`} title="Registration" description={tagline} />
+        <section className="bg-band pb-28">
+          <div className="container-site grid grid-cols-12 items-start gap-6">
+            {/* Left: event + payment */}
+            <aside className="sticky top-24 col-span-5 space-y-6">
+              <div className="overflow-hidden rounded-2xl bg-page">
+                <img src={registrationCover} alt="Runners gathering at dawn near the harbour" className="aspect-[4/3] w-full object-cover" />
+                <div className="p-6">
+                  <p className="eyebrow text-faint">Register for</p>
+                  <h2 className="mt-2 text-[30px] font-light leading-tight">{nextEvent.title}</h2>
+                  <p className="mt-2 text-[15px] text-muted">
+                    {formatDay(nextEvent.date)} · 7:00 AM · {nextEvent.meetingPoint}
+                  </p>
+                  <p className="mt-3 text-sm text-muted">
+                    Starts in <span className="font-display font-semibold text-ink">{countdown.label}</span>
+                    {spotsLeft !== null && (
+                      <>
+                        {' '}
+                        · <span className="font-display font-semibold text-ink">{spotsLeft}</span> spots left
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-page p-6">
+                <StepLabel n={2}>Pay</StepLabel>
+                <div className="flex items-center gap-6">
+                  <div className="rounded-lg border border-line p-3">
+                    <QRCodeSVG value={upiLink} size={152} fgColor="#2b2b2b" bgColor="#ffffff" />
+                  </div>
+                  <div>
+                    <p className="text-[15px]">
+                      Pay <span className="font-display text-[28px] font-semibold">₹{nextEvent.feeInr}</span>
+                    </p>
+                    <p className="mt-1 text-sm text-faint">Scan with any UPI app</p>
+                    <p className="mt-1 text-sm text-faint">UPI: {payment.upiId}</p>
+                    <a href={upiLink} className="mt-3 inline-block text-sm underline underline-offset-4">
+                      Open in UPI app
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            {/* Right: form */}
+            <div className="col-span-7 rounded-2xl bg-page p-10">
+              {done ? (
+                <div className="animate-rise py-6">
+                  <svg width="56" height="56" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                    <circle cx="24" cy="24" r="23" stroke="#2b2b2b" strokeWidth="1.5" />
+                    <path d="M15 24.5l6 6 12-13" stroke="#2b2b2b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <h2 className="mt-6 text-[36px] font-light leading-tight">You're registered for {nextEvent.title}</h2>
+                  <p className="mt-3 text-[15px] text-muted">
+                    {distance} KM · {formatDay(nextEvent.date)} · 7:00 AM · {nextEvent.meetingPoint}
+                  </p>
+                  <div className="mt-5">
+                    <Chip>Payment under review</Chip>
+                  </div>
+                  <div className="mt-10 flex gap-3">
+                    <ButtonLink to="/profile" arrow>
+                      Go to my profile
+                    </ButtonLink>
+                    <ButtonLink to="/" variant="outline">
+                      Back to home
+                    </ButtonLink>
+                  </div>
+                </div>
+              ) : (
+                <form noValidate onSubmit={onSubmit}>
+                  <StepLabel n={1}>Your details</StepLabel>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+                    <TextField label="Full name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={show('name')} />
+                    <PhoneField label="Phone number" value={phone} onChange={setPhone} error={show('phone')} />
+                    <div>
+                      <p className="mb-2 text-sm font-normal">Distance</p>
+                      <div role="radiogroup" aria-label="Distance" className="relative grid h-14 grid-cols-2 rounded-lg bg-band p-1">
+                        <span
+                          aria-hidden="true"
+                          className={cx(
+                            'absolute inset-y-1 w-[calc(50%-4px)] rounded-md bg-ink transition-transform duration-200',
+                            distance === null && 'opacity-0',
+                            distance === 3 ? 'translate-x-full' : 'translate-x-0',
+                          )}
+                          style={{ left: 4 }}
+                        />
+                        {nextEvent.distances.map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            role="radio"
+                            aria-checked={distance === d}
+                            onClick={() => setDistance(d)}
+                            className={cx('relative z-10 rounded-md text-[15px] font-medium transition-colors', distance === d ? 'text-page' : 'text-ink')}
+                          >
+                            {d} KM
+                          </button>
+                        ))}
+                      </div>
+                      {show('distance') && <p className="mt-2 text-[13px] font-normal">! {show('distance')}</p>}
+                    </div>
+                    <PhoneField label="Emergency contact number" value={emergency} onChange={setEmergency} error={show('emergency')} />
+                  </div>
+
+                  <div className="mt-10">
+                    <StepLabel n={3}>Payment proof</StepLabel>
+                    <ProofUpload file={proof} onFile={setProof} error={show('proof')} />
+                  </div>
+
+                  <label className="mt-8 flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-muted">
+                    <input
+                      type="checkbox"
+                      checked={agreed}
+                      onChange={(e) => setAgreed(e.target.checked)}
+                      className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer appearance-none rounded border-[1.5px] border-ink bg-page bg-center bg-no-repeat checked:bg-ink checked:bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><path d=%22M4 8.5l2.5 2.5L12 5.5%22 stroke=%22white%22 stroke-width=%221.8%22 fill=%22none%22 stroke-linecap=%22round%22/></svg>')]"
+                    />
+                    <span>{WAIVER}</span>
+                  </label>
+
+                  <div className="mt-8">
+                    {submitted && Object.values(errors).some(Boolean) && <FormBanner>Fix the highlighted fields to finish registering.</FormBanner>}
+                    <Button type="submit" arrow={!busy} disabled={!agreed || busy} className="w-full">
+                      {busy ? 'Registering…' : 'Register Now'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </>
+  )
+}

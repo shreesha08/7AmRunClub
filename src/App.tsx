@@ -1,11 +1,16 @@
-import { useEffect } from 'react'
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
+import { useEffect, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import Gallery from './pages/Gallery'
 import Home from './pages/Home'
-import Placeholder from './pages/Placeholder'
+import Profile from './pages/Profile'
+import Registration from './pages/Registration'
+import AdminEvents from './pages/admin/AdminEvents'
+import AdminMedia from './pages/admin/AdminMedia'
 import AdminLogin from './pages/auth/AdminLogin'
 import ForgotPassword from './pages/auth/ForgotPassword'
 import Login from './pages/auth/Login'
 import SignUp from './pages/auth/SignUp'
+import { useSession } from './lib/session'
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -17,6 +22,21 @@ function ScrollToTop() {
   return null
 }
 
+/** Registration and Profile need a signed-in runner; others go to Login and come back. */
+function RequireRunner({ children }: { children: ReactNode }) {
+  const session = useSession()
+  const { pathname } = useLocation()
+  if (!session) return <Navigate to={`/login?next=${encodeURIComponent(pathname)}`} replace />
+  return children
+}
+
+/** Admin pages. (The real check happens on the server once Supabase is wired.) */
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const session = useSession()
+  if (!session || session.role !== 'admin') return <Navigate to="/admin/login" replace />
+  return children
+}
+
 // The 10 screens = 10 pages.
 export default function App() {
   return (
@@ -24,27 +44,16 @@ export default function App() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route
-          path="/register"
-          element={<Placeholder eyebrow="Harbour Sunrise Run — Batch 04" title="Registration" description="Early miles. Good people. Every run starts at 7." />}
-        />
-        <Route
-          path="/gallery"
-          element={<Placeholder eyebrow="Archive · Full-Colour Frames" title="Gallery" description="Every morning run, captured in full colour." />}
-        />
-        <Route path="/profile" element={<Placeholder eyebrow="01 · Runner Dossier" title="User Profile" description="Your runs, registrations and kilometres." />} />
+        <Route path="/register" element={<RequireRunner><Registration /></RequireRunner>} />
+        <Route path="/gallery" element={<Gallery />} />
+        <Route path="/profile" element={<RequireRunner><Profile /></RequireRunner>} />
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/signup" element={<SignUp />} />
         <Route path="/admin/login" element={<AdminLogin />} />
-        <Route
-          path="/admin"
-          element={<Placeholder eyebrow="Harbour Sunrise Run — Batch 04" title="Event & Registrations" description="Publish the next run and verify payments." />}
-        />
-        <Route
-          path="/admin/media"
-          element={<Placeholder eyebrow="Harbour Sunrise Run — Batch 04" title="Photo Upload" description="Choose what appears on Home and in the Gallery." />}
-        />
+        <Route path="/admin" element={<RequireAdmin><AdminEvents /></RequireAdmin>} />
+        <Route path="/admin/media" element={<RequireAdmin><AdminMedia /></RequireAdmin>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )

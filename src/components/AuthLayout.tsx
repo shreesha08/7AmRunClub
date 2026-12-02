@@ -87,8 +87,8 @@ export function AuthLayout({
   return (
     <>
       <main
-        className={cx('grid min-h-[720px]', mirrored ? 'grid-cols-[45fr_55fr]' : 'grid-cols-[55fr_45fr]')}
-        style={{ height: '100svh' }}
+        // min-height (not height) so a long form grows the split area instead of overlapping the footer.
+        className={cx('grid min-h-[max(100svh,720px)]', mirrored ? 'grid-cols-[45fr_55fr]' : 'grid-cols-[55fr_45fr]')}
       >
         {mirrored ? (
           <>
